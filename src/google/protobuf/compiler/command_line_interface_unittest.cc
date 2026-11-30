@@ -7153,6 +7153,43 @@ TEST_P(EncodeDecodeTest, DecodeDeterministicOutput) {
   ExpectError("Can only use --deterministic_output with --encode.");
 }
 
+// TryCreateParentDirectory() walks the components of an output file name with
+// a bound of `parts.size() - 1`.  A name that consists only of path separators
+// (e.g. "/") splits to an empty list, so that bound underflowed and the loop
+// indexed an empty vector.  Such a name is reachable through generator options
+// such as the Java output_list_file, and through any generator that opens one.
+TEST_F(CommandLineInterfaceTest, OutputFileNameIsOnlyPathSeparators) {
+  class SlashOnlyNameGenerator : public CodeGenerator {
+   public:
+    bool Generate(const FileDescriptor* file, const std::string& parameter,
+                  GeneratorContext* context,
+                  std::string* error) const override {
+      std::unique_ptr<io::ZeroCopyOutputStream> output(context->Open("/"));
+      return true;
+    }
+  };
+
+  RegisterGenerator("--slash_out", std::make_unique<SlashOnlyNameGenerator>(),
+                    "Output file named '/'.");
+
+  CreateTempFile("foo.proto",
+                 "syntax = \"proto2\";\n"
+                 "message Foo {}\n");
+
+  RunProtoc(
+      "protocol_compiler --slash_out=$tmpdir "
+      "--proto_path=$tmpdir foo.proto");
+
+#if defined(_WIN32) && !defined(__CYGWIN__)
+  // Windows with MSVCRT.dll produces EPERM instead of EISDIR.
+  if (HasAlternateErrorSubstring(": Permission denied")) {
+    return;
+  }
+#endif
+
+  ExpectErrorSubstring(": Is a directory");
+}
+
 INSTANTIATE_TEST_SUITE_P(FileDescriptorSetSource, EncodeDecodeTest,
                          testing::Values(PROTO_PATH, DESCRIPTOR_SET_IN));
 }  // anonymous namespace

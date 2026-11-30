@@ -199,7 +199,10 @@ bool TryCreateParentDirectory(const std::string& prefix,
   std::vector<std::string> parts =
       absl::StrSplit(filename, absl::ByAnyChar("/\\"), absl::SkipEmpty());
   std::string path_so_far = prefix;
-  for (size_t i = 0; i < parts.size() - 1; ++i) {
+  // A name consisting only of path separators (e.g. "/", "//") splits to an
+  // empty list; there is no parent directory to create in that case, and
+  // `parts.size() - 1` would underflow.
+  for (size_t i = 0; i + 1 < parts.size(); ++i) {
     path_so_far += parts[i];
     if (mkdir(path_so_far.c_str(), 0777) != 0) {
       if (errno != EEXIST) {
