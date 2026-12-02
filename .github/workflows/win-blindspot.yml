@@ -8,25 +8,55 @@ jobs:
       - uses: actions/checkout@v4
       - name: Configure
         run: cmake -S . -B build -Dprotobuf_BUILD_TESTS=ON -Dprotobuf_BUILD_CONFORMANCE=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=17
-      - name: Build protoc and tests
-        run: cmake --build build --config Release --target protoc tests test_plugin --parallel 2
+      - name: Build protoc, tests and test plugins
+        id: build
+        run: cmake --build build --config Release --target protoc tests test_plugin fake_plugin --parallel 2
+      - name: Preflight (plugin binaries + absolute plugin path option)
+        shell: pwsh
+        run: |
+          $cache = Select-String -Path build\CMakeCache.txt -Pattern '^protobuf_ABSOLUTE_TEST_PLUGIN_PATH:'
+          "$cache" | Tee-Object -FilePath preflight.log
+          if (-not ("$cache" -match '=ON$')) { "FAIL: protobuf_ABSOLUTE_TEST_PLUGIN_PATH is not ON" | Tee-Object -FilePath preflight.log -Append; exit 1 }
+          foreach ($b in 'protoc', 'tests', 'test_plugin', 'fake_plugin') {
+            $p = "build\Release\$b.exe"
+            if (-not (Test-Path $p)) { "MISSING: $p" | Tee-Object -FilePath preflight.log -Append; exit 1 }
+            "OK: $p" | Tee-Object -FilePath preflight.log -Append
+          }
+          exit 0
       - name: Run targeted unit tests
         shell: pwsh
         run: |
-          & build\Release\tests.exe --gtest_filter=*PhpGenerator*:*CrateMapping*:*CommandLineInterface* 2>&1 | Tee-Object -FilePath targeted-tests.log
-          echo "tests exit: $LASTEXITCODE"
+          & build\Release\tests.exe "--gtest_filter=*PhpGenerator*:*CrateMapping*:*CommandLineInterface*" 2>&1 | Tee-Object -FilePath targeted-tests.log
+          $rc = $LASTEXITCODE
+          echo "tests exit: $rc"
+          exit $rc
+      - name: Run PR tests isolated (PhpGenerator, CrateMapping, S8-1 tests)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          & build\Release\tests.exe "--gtest_filter=*PhpGenerator*:*CrateMapping*:CommandLineInterfaceTest.OutputFileNameIsOnlyPathSeparators:CommandLineInterfaceTest.OutputListFileIsOnlyPathSeparators" 2>&1 | Tee-Object -FilePath pr-tests.log
+          $rc = $LASTEXITCODE
+          echo "pr tests exit: $rc"
+          if (-not (Select-String -Path pr-tests.log -Pattern 'Running [1-9][0-9]* tests' -Quiet)) { echo "FAIL: no tests selected"; exit 1 }
+          exit $rc
       - name: Trigger check S8-1 (output name only separators)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path trig | Out-Null
           Set-Content -Path trig\dummy.proto -Value 'syntax = "proto3"; message M { string a = 1; }'
           & build\Release\protoc.exe --proto_path=trig --java_out=output_list_file=/:trig dummy.proto 2>&1 | Tee-Object -FilePath trigger-s81.log
-          echo "protoc exit: $LASTEXITCODE"
+          $rc = $LASTEXITCODE
+          echo "protoc exit: $rc" | Tee-Object -FilePath trigger-s81.log -Append
+          if ($rc -ne 0 -and $rc -ne 1) { echo "FAIL: protoc did not exit cleanly (0/1), possible crash"; exit 1 }
+          exit 0
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: win-blindspot-logs
           path: |
+            preflight.log
             targeted-tests.log
+            pr-tests.log
             trigger-s81.log
