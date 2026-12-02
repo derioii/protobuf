@@ -7,7 +7,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Configure
-        run: cmake -S . -B build -Dprotobuf_BUILD_TESTS=ON -Dprotobuf_BUILD_CONFORMANCE=OFF -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -Dprotobuf_BUILD_TESTS=ON -Dprotobuf_BUILD_CONFORMANCE=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=17
       - name: Build protoc and tests
         run: cmake --build build --config Release --target protoc tests --parallel 2
       - name: Run targeted unit tests
