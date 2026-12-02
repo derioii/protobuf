@@ -7181,13 +7181,13 @@ TEST_F(CommandLineInterfaceTest, OutputFileNameIsOnlyPathSeparators) {
       "--proto_path=$tmpdir foo.proto");
 
 #if defined(_WIN32) && !defined(__CYGWIN__)
-  // Windows with MSVCRT.dll produces EPERM instead of EISDIR.
-  if (HasAlternateErrorSubstring(": Permission denied")) {
-    return;
-  }
-#endif
-
+  // The path handed to open() is the output directory followed by a
+  // separator.  Windows rejects such a path when creating a file instead of
+  // reporting a directory, so the CRT reports ENOENT rather than EISDIR.
+  ExpectErrorSubstring(": No such file or directory");
+#else
   ExpectErrorSubstring(": Is a directory");
+#endif
 }
 
 INSTANTIATE_TEST_SUITE_P(FileDescriptorSetSource, EncodeDecodeTest,
