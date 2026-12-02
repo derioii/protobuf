@@ -1,0 +1,32 @@
+name: win-blindspot
+on:
+  workflow_dispatch:
+jobs:
+  build-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -Dprotobuf_BUILD_TESTS=ON -Dprotobuf_BUILD_CONFORMANCE=OFF -DCMAKE_BUILD_TYPE=Release
+      - name: Build protoc and tests
+        run: cmake --build build --config Release --target protoc tests --parallel 2
+      - name: Run targeted unit tests
+        shell: pwsh
+        run: |
+          & build\Release\tests.exe --gtest_filter=*PhpGenerator*:*CrateMapping*:*CommandLineInterface* 2>&1 | Tee-Object -FilePath targeted-tests.log
+          echo "tests exit: $LASTEXITCODE"
+      - name: Trigger check S8-1 (output name only separators)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path trig | Out-Null
+          Set-Content -Path trig\dummy.proto -Value 'syntax = "proto3"; message M { string a = 1; }'
+          & build\Release\protoc.exe --proto_path=trig --java_out=output_list_file=/:trig dummy.proto 2>&1 | Tee-Object -FilePath trigger-s81.log
+          echo "protoc exit: $LASTEXITCODE"
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-blindspot-logs
+          path: |
+            targeted-tests.log
+            trigger-s81.log
